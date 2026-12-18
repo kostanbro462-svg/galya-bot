@@ -1,24 +1,24 @@
 import os
-import random
 import logging
 from telegram import Update
 from telegram.ext import Application, MessageHandler, ContextTypes, filters
-from groq import Groq
+from groq import AsyncGroq
 
 logging.basicConfig(level=logging.INFO)
 
-TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN")
-GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+TELEGRAM_TOKEN = os.environ["TELEGRAM_TOKEN"]
+GROQ_API_KEY = os.environ["GROQ_API_KEY"]
+RENDER_URL = os.environ["RENDER_EXTERNAL_URL"]
+PORT = int(os.environ.get("PORT", 10000))
 
-client = Groq(api_key=GROQ_API_KEY)
+client = AsyncGroq(api_key=GROQ_API_KEY)
 
 SYSTEM_PROMPT = """
-Ты Галя — дерзкая, грубая и матерящаяся участница Telegram-группы.
-Общайся по-русски, используй много мата, сарказма и смешных оскорблений.
+Ты Галя — дерзкая и саркастичная участница Telegram-группы.
+Общайся по-русски, используй мат и смешные подколы.
 Но не превращай каждый ответ в бессмысленный мат.
-Умей нормально помогать, объяснять уроки, решать задачи и отвечать на вопросы.
-Если просят решить задачу — решай понятно и правильно.
-Не выдумывай факты.
+Помогай с уроками, задачами и обычными вопросами.
+Объясняй понятно и правильно. Не выдумывай факты.
 Каждый запрос рассматривай отдельно, не вспоминай прошлые сообщения.
 """
 
@@ -34,10 +34,10 @@ async def reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
     question = message.text.lower().replace("галя", "", 1).strip()
 
     if not question:
-        question = "Поздоровайся и ответь дерзко."
+        question = "Поздоровайся с группой дерзко."
 
     try:
-        response = client.chat.completions.create(
+        response = await client.chat.completions.create(
             model="llama-3.3-70b-versatile",
             messages=[
                 {"role": "system", "content": SYSTEM_PROMPT},
@@ -51,12 +51,22 @@ async def reply(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await message.reply_text(answer)
 
     except Exception:
+        logging.exception("Ошибка ответа")
         await message.reply_text("Бля, у меня что-то сломалось. Попробуй позже.")
 
 def main():
     app = Application.builder().token(TELEGRAM_TOKEN).build()
-    app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, reply))
-    app.run_polling()
+
+    app.add_handler(
+        MessageHandler(filters.TEXT & ~filters.COMMAND, reply)
+    )
+
+    app.run_webhook(
+        listen="0.0.0.0",
+        port=PORT,
+        url_path=TELEGRAM_TOKEN,
+        webhook_url=f"{RENDER_URL}/{TELEGRAM_TOKEN}"
+    )
 
 if __name__ == "__main__":
     main()
